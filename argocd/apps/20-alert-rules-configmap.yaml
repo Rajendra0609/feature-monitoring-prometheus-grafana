@@ -67,6 +67,15 @@ data:
               summary: "Node {{ $labels.node }} is NotReady"
               description: "Node {{ $labels.node }} has reported NotReady for more than 5 minutes."
 
+          - alert: NodePodCapacityHigh
+            expr: (count by (node) (kube_pod_info) / on(node) group_left() kube_node_status_allocatable{resource="pods"}) * 100 > 50
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Node {{ $labels.node }} is at {{ $value | printf \"%.0f\" }}% of its pod capacity"
+              description: "Node {{ $labels.node }} has been running more than 50% of its maximum schedulable pods for over 10 minutes. If this keeps climbing toward 100%, new pods will start failing to schedule (stuck Pending) on this node."
+
       - name: prometheus-self-alerts
         rules:
           - alert: PrometheusTargetMissing
