@@ -47,8 +47,100 @@ data:
               summary: "Low disk space on {{ $labels.instance }}"
               description: "Mountpoint {{ $labels.mountpoint }} on {{ $labels.instance }} has less than 10% free space."
 
+      # Per-pod CPU and memory, as a percentage of each container's configured
+      # LIMIT (cAdvisor metrics, scraped from every kubelet by the "cadvisor" job).
+      # Containers with no limit are skipped (the > 0 filter), since there is no
+      # limit to measure against. Each threshold is its own alert name so the 50%
+      # and 70% notifications are both delivered and neither suppresses the other.
+      - name: pod-resource-alerts
+        rules:
+          - alert: PodCPUUsageAbove50Percent
+            expr: |
+              sum by (namespace, pod, container) (
+                rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m])
+              )
+              /
+              (
+                max by (namespace, pod, container) (container_spec_cpu_quota{container!="", container!="POD"} > 0)
+                /
+                max by (namespace, pod, container) (container_spec_cpu_period{container!="", container!="POD"})
+              )
+              * 100 > 50
+            for: 1m
+            labels:
+              severity: warning
+              category: pod-resources
+              resource: cpu
+              threshold: "50"
+            annotations:
+              summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} CPU above 50% of limit'
+              description: 'Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is using {{ $value | printf "%.1f" }}% of its CPU limit (warning threshold 50%).'
+
+          - alert: PodCPUUsageAbove70Percent
+            expr: |
+              sum by (namespace, pod, container) (
+                rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m])
+              )
+              /
+              (
+                max by (namespace, pod, container) (container_spec_cpu_quota{container!="", container!="POD"} > 0)
+                /
+                max by (namespace, pod, container) (container_spec_cpu_period{container!="", container!="POD"})
+              )
+              * 100 > 70
+            for: 1m
+            labels:
+              severity: critical
+              category: pod-resources
+              resource: cpu
+              threshold: "70"
+            annotations:
+              summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} CPU above 70% of limit'
+              description: 'Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is using {{ $value | printf "%.1f" }}% of its CPU limit (critical threshold 70%).'
+
+          - alert: PodMemoryUsageAbove50Percent
+            expr: |
+              sum by (namespace, pod, container) (
+                container_memory_working_set_bytes{container!="", container!="POD"}
+              )
+              /
+              max by (namespace, pod, container) (
+                container_spec_memory_limit_bytes{container!="", container!="POD"} > 0
+              )
+              * 100 > 50
+            for: 1m
+            labels:
+              severity: warning
+              category: pod-resources
+              resource: memory
+              threshold: "50"
+            annotations:
+              summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} memory above 50% of limit'
+              description: 'Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is using {{ $value | printf "%.1f" }}% of its memory limit (warning threshold 50%).'
+
+          - alert: PodMemoryUsageAbove70Percent
+            expr: |
+              sum by (namespace, pod, container) (
+                container_memory_working_set_bytes{container!="", container!="POD"}
+              )
+              /
+              max by (namespace, pod, container) (
+                container_spec_memory_limit_bytes{container!="", container!="POD"} > 0
+              )
+              * 100 > 70
+            for: 1m
+            labels:
+              severity: critical
+              category: pod-resources
+              resource: memory
+              threshold: "70"
+            annotations:
+              summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} memory above 70% of limit'
+              description: 'Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is using {{ $value | printf "%.1f" }}% of its memory limit (critical threshold 70%).'
+
       - name: kubernetes-alerts
         rules:
+          # These three depend on kube-state-metrics (see 15-kube-state-metrics.yaml).
           - alert: KubernetesPodCrashLooping
             expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
             for: 5m

@@ -60,6 +60,9 @@ data:
             action: keep
             regex: http
 
+      # kube-state-metrics (deployed by 15-kube-state-metrics.yaml). Feeds the
+      # kube_pod_* / kube_node_* rules. Only the http-metrics port is scraped; the
+      # telemetry port (8081) is KSM's self-telemetry and is not needed here.
       - job_name: kube-state-metrics
         kubernetes_sd_configs:
           - role: endpoints
@@ -70,6 +73,9 @@ data:
           - source_labels: [__meta_kubernetes_service_name]
             action: keep
             regex: kube-state-metrics
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: http-metrics
 
       - job_name: kubelet
         scheme: https

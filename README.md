@@ -206,6 +206,15 @@ prod-observability-v2/
 
 ---
 
+## Alerting
+
+Alert routing, thresholds (per-pod CPU and memory at 50% warning and 70% critical,
+delivered to Slack and email), required manual steps, and the end-to-end delivery
+test are documented in [ALERTING.md](ALERTING.md). Read it before the first deploy:
+the Slack webhook must be rotated and the SMTP credentials must be set.
+
+---
+
 ## Security Notes
 
 ### Secret Management
