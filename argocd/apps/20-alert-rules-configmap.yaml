@@ -196,3 +196,14 @@ data:
             annotations:
               summary: "Alertmanager is down"
               description: "Prometheus cannot reach Alertmanager — notifications will not be delivered until this recovers."
+          
+      - name: logging-alerts
+        rules:
+          - alert: FluentBitOutputErrors
+            expr: sum by (instance) (rate(fluentbit_output_errors_total[5m])) > 0
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Fluent Bit cannot deliver logs to Elasticsearch on {{ $labels.instance }}"
+              description: "Fluent Bit is failing to send logs to Elasticsearch. Check the fluent-bit and elasticsearch pods. Buffered logs on disk will be resent when delivery recovers."

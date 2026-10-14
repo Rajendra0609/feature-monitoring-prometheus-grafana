@@ -256,3 +256,18 @@ data:
           - source_labels: [__meta_kubernetes_endpoint_port_name]
             action: keep
             regex: monitoring
+      #  fluent bit metrics
+        - job_name: fluent-bit
+          metrics_path: /api/v1/metrics/prometheus
+          kubernetes_sd_configs:
+            - role: pod
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_namespace]
+              action: keep
+              regex: logging
+            - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+              action: keep
+              regex: fluent-bit
+            - source_labels: [__meta_kubernetes_pod_container_port_name]
+              action: keep
+              regex: http-metrics
