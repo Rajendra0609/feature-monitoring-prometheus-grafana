@@ -1,4 +1,4 @@
-# Replace WORKER_NODE_NAME with your worker hostname from: kubectl get nodes
+# Local PVs pinned to k8s-worker1 (kubernetes.io/hostname label from: kubectl get nodes)
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -21,7 +21,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]
+              values: ["k8s-worker1"]
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -45,7 +45,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]
+              values: ["k8s-worker1"]
 ---
 # Backs the Alertmanager StatefulSet's volumeClaimTemplate (PVC data-alertmanager-0).
 # Stores silences.gob / notification log so acked/silenced alerts survive restarts.
@@ -71,4 +71,4 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]
+              values: ["k8s-worker1"]

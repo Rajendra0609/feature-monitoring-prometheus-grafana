@@ -83,7 +83,7 @@ find argocd/ -name "*.yaml" -exec sed -i \
 
 ### Step 2 — Update the PersistentVolume node name
 
-Edit `argocd/apps/20-local-pvs.yaml` and replace `CHANGE_ME_K8S_NODE_HOSTNAME` with your actual worker hostname:
+The PVs in `argocd/apps/20-local-pvs.yaml` are pinned to `k8s-worker1`. If your worker has a different hostname, update the `values` entries:
 
 ```bash
 kubectl get nodes  # find your worker node name
@@ -237,5 +237,5 @@ Edit `argocd/apps/20-local-pvs.yaml` and replace the `values` hostname directly.
 The old `WORKER_NODE_NAME` shell variable from `apply-all.sh` is no longer used.
 
 ```yaml
-values: ["your-worker-hostname"]   # output of: kubectl get nodes
+values: ["k8s-worker1"]   # kubernetes.io/hostname label from: kubectl get nodes
 ```

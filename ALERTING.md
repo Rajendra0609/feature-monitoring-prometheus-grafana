@@ -96,8 +96,8 @@ The Grafana password placeholder must be rotated before exposing Grafana.
 
 ### Cluster-specific settings
 
-Replace `CHANGE_ME_K8S_NODE_HOSTNAME` in
-`argocd/apps/20-local-pvs.yaml` with the hostname returned by:
+The PVs in `argocd/apps/20-local-pvs.yaml` are pinned to `k8s-worker1`.
+If your worker node differs, update the hostname using the value returned by:
 
 ```bash
 kubectl get nodes -o wide
