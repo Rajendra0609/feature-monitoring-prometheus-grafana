@@ -35,9 +35,9 @@ spec:
         - protocol: TCP
           port: 9093
     # Host-network targets (kube-apiserver for service discovery + kubelet/cadvisor
-    # proxy, node-exporter, MetalLB speaker) listen on node IPs, which
-    # namespaceSelector/podSelector never match. Narrow the CIDR to your node
-    # subnet if you want tighter control.
+    # proxy, node-exporter :9100, MetalLB speaker metrics :9120) listen on node
+    # IPs, which namespaceSelector/podSelector never match. Narrow the CIDR to
+    # your node subnet if you want tighter control.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -49,7 +49,7 @@ spec:
         - protocol: TCP
           port: 9100
         - protocol: TCP
-          port: 7472
+          port: 9120
     - to:
         - namespaceSelector:
             matchLabels:

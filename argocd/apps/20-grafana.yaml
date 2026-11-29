@@ -33,3 +33,11 @@ spec:
       ports:
         - protocol: TCP
           port: 9090
+    # Grafana calls grafana.com over HTTPS (plugin/update checks) during startup;
+    # without this, each call hangs until timeout and the startup probe fails.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
