@@ -47,22 +47,21 @@ spec:
             - name: metrics
               containerPort: 9100
               hostPort: 9100
+          # tcpSocket: node-exporter v1.13.x (exporter-toolkit v0.20.0) has no
+          # /-/healthy or /-/ready endpoints, so httpGet probes return 404.
           startupProbe:
-            httpGet:
-              path: /-/healthy
+            tcpSocket:
               port: 9100
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
-            httpGet:
-              path: /-/ready
+            tcpSocket:
               port: 9100
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
-            httpGet:
-              path: /-/healthy
+            tcpSocket:
               port: 9100
             periodSeconds: 10
             timeoutSeconds: 5

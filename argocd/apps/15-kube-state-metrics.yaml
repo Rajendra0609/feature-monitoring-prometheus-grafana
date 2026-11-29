@@ -135,7 +135,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /readyz
-              port: 8080
+              port: 8081
             initialDelaySeconds: 5
             timeoutSeconds: 5
             periodSeconds: 10
