@@ -11,10 +11,10 @@ data:
     global:
       resolve_timeout: 5m
       # --- SMTP ---
-      # PLACEHOLDERS: email will not deliver until these are replaced with a real
-      # sender, a real auth username, and the matching app password in
-      # alertmanager-secrets (smtp-password). Alertmanager cannot authenticate
-      # against smtp.gmail.com with example.com addresses.
+      # OPERATOR INPUT REQUIRED:
+      # replace smtp_from, smtp_auth_username, and every recipient below with real
+      # provider-approved addresses. Put the provider credential in
+      # alertmanager-secrets.smtp-password. Do not use example.com addresses.
       smtp_smarthost: 'smtp.gmail.com:587'
       smtp_from: 'alertmanager@example.com'
       smtp_auth_username: 'alertmanager@example.com'
@@ -23,7 +23,7 @@ data:
 
     route:
       receiver: default-notifications
-      group_by: ['alertname', 'namespace', 'severity']
+      group_by: ['alertname', 'namespace', 'severity', 'pod', 'container', 'instance']
       group_wait: 30s
       group_interval: 5m
       repeat_interval: 4h
@@ -47,10 +47,11 @@ data:
           group_wait: 10s
           repeat_interval: 1h
 
-        # Warning alerts (node-level) -> Slack only
+        # Warning alerts -> Slack and email
         - matchers:
             - severity = "warning"
           receiver: warning-notifications
+          repeat_interval: 4h
 
     inhibit_rules:
       # A warning is suppressed when the same alert for the SAME pod/container/node
@@ -67,7 +68,6 @@ data:
       - name: default-notifications
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/slack-webhook-url
-            channel: '#all-alert-manager'
             send_resolved: true
             title: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
             text: |-
@@ -84,7 +84,6 @@ data:
       - name: critical-notifications
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/slack-webhook-url
-            channel: '#all-alert-manager'
             send_resolved: true
             title: '{{ if eq .Status "firing" }}:rotating_light: {{ end }}[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
             text: |-
@@ -101,7 +100,6 @@ data:
       - name: warning-notifications
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/slack-webhook-url
-            channel: '#all-alert-manager'
             send_resolved: true
             title: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
             text: |-
@@ -109,6 +107,11 @@ data:
               *Summary:* {{ .Annotations.summary }}
               *Details:* {{ .Annotations.description }}
               {{ end -}}
+        email_configs:
+          - to: 'oncall@example.com'
+            send_resolved: true
+            headers:
+              Subject: '[WARNING][{{ .Status | toUpper }}] {{ .GroupLabels.alertname }}'
 
       # Pod CPU/memory 50% (warning) and 70% (critical): Slack + email.
       # Grouped per pod, so each pod gets its own notification. Subject and title
@@ -117,7 +120,6 @@ data:
       - name: pod-resource-notifications
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/slack-webhook-url
-            channel: '#all-alert-manager'
             send_resolved: true
             title: '{{ if eq .CommonLabels.severity "critical" }}:rotating_light: {{ end }}[{{ .Status | toUpper }}][{{ .CommonLabels.severity | toUpper }}] {{ .GroupLabels.alertname }} - {{ .GroupLabels.namespace }}/{{ .GroupLabels.pod }}'
             text: |-

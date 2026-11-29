@@ -1,7 +1,8 @@
 # Alerting
 
-How alerting is wired in this repo, what was fixed, what you must do by hand
-before it can deliver, and how to prove delivery end to end.
+This repository deploys Prometheus, Alertmanager, and delivery rules for Slack
+and SMTP email. Alertmanager notification delivery requires provider credentials
+and cluster-specific settings that cannot be invented safely by automation.
 
 ## Routing
 
@@ -9,189 +10,195 @@ before it can deliver, and how to prove delivery end to end.
 |---|---|---|---|---|
 | `PodCPUUsageAbove50Percent`, `PodMemoryUsageAbove50Percent` | warning | `pod-resource-notifications` | yes | yes |
 | `PodCPUUsageAbove70Percent`, `PodMemoryUsageAbove70Percent` | critical | `pod-resource-notifications` | yes | yes |
-| `NodeExporterDown`, `NodeDiskSpaceLow`, `KubernetesNodeNotReady`, `PrometheusConfigReloadFailed`, `AlertmanagerDown` | critical | `critical-notifications` | yes | yes |
-| `HighNodeCPUUsage`, `HighNodeMemoryUsage`, `KubernetesPodCrashLooping`, `NodePodCapacityHigh`, `PrometheusTargetMissing` | warning | `warning-notifications` | yes | no |
+| `NodeExporterDown`, `NodeDiskSpaceLow`, `KubernetesNodeNotReady`, `PrometheusConfigReloadFailed`, `AlertmanagerDown`, `PrometheusNotConnectedToAlertmanager`, `AlertmanagerNotificationsFailed` | critical | `critical-notifications` | yes | yes |
+| `HighNodeCPUUsage`, `HighNodeMemoryUsage`, `KubernetesPodCrashLooping`, `NodePodCapacityHigh`, `PrometheusTargetMissing` | warning | `warning-notifications` | yes | yes |
+| Other alerts | default | `default-notifications` | yes | yes |
 
-Pod thresholds are a percentage of each container's **limit** (`resources.limits`),
-measured from cAdvisor. A container with no limit is not evaluated, because there
-is nothing to measure against. The 50% and 70% thresholds are separate alert names,
-so both notifications are delivered and neither suppresses the other.
+Pod CPU and memory use each container's configured limit. Containers without a
+CPU or memory limit are not evaluated by those rules.
 
-## What was wrong
+## Root-cause fixes already applied
 
-| # | Problem | Effect | Fix |
-|---|---|---|---|
-| 1 | No per-pod CPU/memory alerts existed | A pod at 50% or 70% never alerted | Added four `pod-resource-alerts` rules |
-| 2 | SMTP password was `CHANGE_ME...`; from/auth/to were `example.com` | Email could never send | Documented as required manual steps (below) |
-| 3 | Slack webhook URL was committed in plaintext | Credential exposed in Git history; likely revoked or invalid | Removed from the file; **rotate it** |
-| 4 | Warning alerts routed to Slack only | Warnings never reached email | Pod-resource alerts route to Slack and email |
-| 5 | Titles/descriptions used `.CommonAnnotations` | Grouped notifications arrived with blank summaries | Templates loop over `.Alerts`; subjects use `.GroupLabels` |
-| 6 | Inhibit rule matched only `alertname`+`namespace` | One pod's critical could suppress another pod's warning | Scoped to `pod`, `container`, `instance` |
-| 7 | `KubernetesPodCrashLooping`, `KubernetesNodeNotReady`, `NodePodCapacityHigh` depended on kube-state-metrics, which was never deployed | Those rules could never fire | Added `15-kube-state-metrics.yaml`; narrowed the scrape to `http-metrics` |
-| 8 | `node-metrics` namespace defined twice with different Pod Security levels | Effective policy depended on apply order; `baseline` would reject node-exporter | Single definition, `privileged` |
+- Restored the NodePorts for external operator access:
+  Prometheus `32090`, Grafana `32000`, and Alertmanager `32093`.
+  Firewall access at the node, cloud, or network layer with approved source CIDRs.
+- Removed the catch-all Prometheus and Grafana egress rules and replaced them
+  with namespace and port-specific allow rules.
+- Removed the Slack `channel` override. Incoming Webhooks deliver to the channel
+  configured in Slack, avoiding `channel_not_found` from arbitrary channel names.
+- Added email delivery to warning notifications.
+- Added explicit Prometheus rules for no active Alertmanager target and failed
+  Alertmanager Slack/SMTP notifications.
+- Added startup, readiness, liveness, and disruption handling to the workloads.
+- Added `kube-state-metrics` v2.20.0 and pinned every monitoring image.
+- Replaced direct kubelet/cAdvisor TLS bypasses with Kubernetes API proxy scrapes
+  and the service-account CA.
 
-## Values you must supply
+## Slack delivery restrictions
 
-Nothing else in the repo needs a key or token. Prometheus and the kubelet/cAdvisor
-scrapes authenticate with the pod's built-in service-account token.
+An Incoming Webhook is workspace- and channel-specific. Delivery can be blocked by:
 
-**Secrets** (`argocd/apps/10-alertmanager-secret.yaml`). Do not commit the real values.
-Store them with Sealed Secrets, External Secrets, or ArgoCD Vault Plugin.
+- A revoked or expired webhook URL.
+- Slack app removal or an organization policy that disables Incoming Webhooks.
+- A workspace that requires apps to be explicitly approved.
+- A channel deleted, archived, private to another app, or outside the app scope.
+- Slack webhook rate limiting or the organization limiting notification volume.
 
-| Key | What to provide |
+The Slack Incoming Webhook URL must be created after revoking any previously
+committed URL. Store only the new URL as
+`argocd/apps/10-alertmanager-secret.yaml` key `slack-webhook-url`, then prefer
+Sealed Secrets, External Secrets Operator, or ArgoCD Vault Plugin.
+
+The Alertmanager NetworkPolicy permits TCP 443 egress. DNS remains permitted
+to CoreDNS on UDP/TCP 53. Alertmanager logs should show `notify attempt` and
+provider errors rather than silent routing failures.
+
+Alertmanager groups notifications and applies these delivery limits:
+
+- `group_wait`: 30 seconds, except critical groups: 10 seconds.
+- `group_interval`: 5 minutes.
+- Pod resources repeat every hour.
+- Other routes repeat every 1-4 hours.
+
+These limits reduce Slack flooding but do not change webhook authentication.
+
+## Email delivery restrictions
+
+Update all real SMTP values before first deployment:
+
+- `smtp_smarthost`: provider relay and port.
+- `smtp_from`: an address permitted to send for the provider.
+- `smtp_auth_username`: provider-approved login.
+- `smtp_auth_password_file`: `/etc/alertmanager/secrets/smtp-password`.
+- Every `to:` address in the Alertmanager receivers.
+
+The bundled Gmail example requires STARTTLS on port 587 and a provider App
+Password or equivalent SMTP credential. Plain example.com addresses and
+`CHANGE_ME_SMTP_APP_PASSWORD` cannot deliver mail.
+
+Providers can reject mail for wrong sender identity, authentication, TLS,
+recipient policy, DNS reputation, or relay restrictions. SMTP 535 means failed
+authentication; 550/553 means a sender or recipient was rejected.
+
+## Operator inputs
+
+### Secrets
+
+Edit or replace `argocd/apps/10-alertmanager-secret.yaml`:
+
+| Key | Value |
 |---|---|
-| `slack-webhook-url` | A new Slack Incoming Webhook URL, created after revoking the old one |
-| `smtp-password` | SMTP password for your mail provider. Gmail: a 16-character App Password (2FA required). SES or SendGrid: the SMTP credential they issue |
+| `slack-webhook-url` | New Slack Incoming Webhook URL |
+| `smtp-password` | SMTP/App Password for the configured provider |
 
-**Non-secret settings** (`argocd/apps/20-alertmanager-configmap.yaml`)
+Edit or replace `argocd/apps/10-secret.yaml` for the Grafana admin credentials.
+The Grafana password placeholder must be rotated before exposing Grafana.
 
-| Setting | Current placeholder | Notes |
-|---|---|---|
-| `smtp_smarthost` | `smtp.gmail.com:587` | Change if you do not use Gmail |
-| `smtp_from` | `alertmanager@example.com` | Sender address |
-| `smtp_auth_username` | `alertmanager@example.com` | SMTP login; often the same as the sender |
-| `to:` | `oncall@example.com` | Recipient. Appears once in each of three receivers (default, critical, pod-resource). Change all three |
+### Cluster-specific settings
 
-**Cluster-specific value** (`argocd/apps/20-local-pvs.yaml`)
+Replace `CHANGE_ME_K8S_NODE_HOSTNAME` in
+`argocd/apps/20-local-pvs.yaml` with the hostname returned by:
 
-- `k8s-worker1` appears in all three PVs. Replace it with the hostname from `kubectl get nodes`.
+```bash
+kubectl get nodes -o wide
+kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.kubernetes\.io/hostname}{"\n"}{end}'
+```
 
-**Optional**
+Create and set ownership of the local directories on that node:
 
-- `channel: '#all-alert-manager'` in the Slack receivers is a label only. Slack webhooks post to the channel they were created for, so it can stay as is.
-- The kube-state-metrics image (`registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.13.0` in `15-kube-state-metrics.yaml`) must be pullable from your cluster. If you use a private registry mirror, change the image path.
-- The Grafana admin password in `argocd/apps/10-secret.yaml` is already set. It is not needed for alerting, but it should be rotated (see limitations below).
+```bash
+sudo mkdir -p /mnt/k8s-data/{prometheus,grafana,alertmanager}
+sudo chown -R 65534:65534 /mnt/k8s-data/{prometheus,grafana,alertmanager}
+```
 
-## Required manual steps before first deploy
+If the cluster has dynamic block/file storage, use that StorageClass instead of
+the local PV manifests. Local storage ties each StatefulSet/PVC to one node and
+is not highly available.
 
-1. **Supply the values above.** Rotate the Slack webhook: revoke the old one in Slack
-   (Apps, Incoming Webhooks), create a new one, and store it as `slack-webhook-url`
-   through Sealed Secrets, External Secrets, or ArgoCD Vault Plugin. Do not commit it.
-2. **Set SMTP.** In `20-alertmanager-configmap.yaml`, set `smtp_from`,
-   `smtp_auth_username`, `smtp_smarthost` if needed, and the three `to:` addresses.
-   Set `smtp-password` in the secret. Until these are real, email will fail to send.
-3. **Check the worker hostname.** Run `kubectl get nodes`. If it differs from
-   `k8s-worker1`, update the three `values:` lines in `20-local-pvs.yaml`. Otherwise
-   Prometheus and Alertmanager stay `Pending` and nothing is sent.
-4. **Create the host directories** `/mnt/k8s-data/{prometheus,grafana,alertmanager}`
-   on that node, owned by uid 65534 (`chown 65534:65534`), since the pods run as
-   that user.
-5. **Confirm kube-state-metrics is not already installed** in `kube-system`. If it
-   is, delete `15-kube-state-metrics.yaml` to avoid two competing deployments.
+## Required deployment checks
 
-## Applying changes
+```bash
+kubectl get nodes -o wide
+kubectl get ns monitoring node-metrics --show-labels
+kubectl -n monitoring get pods,pvc
+kubectl -n node-metrics get pods -o wide
+kubectl -n kube-system get deploy kube-state-metrics
+```
 
-ConfigMap edits do not reload automatically. Prometheus and Alertmanager read their
-config at startup, so after ArgoCD syncs, trigger a reload:
+Port-forward for local verification:
 
 ```bash
 kubectl -n monitoring port-forward svc/prometheus 9090:9090 &
 kubectl -n monitoring port-forward svc/alertmanager 9093:9093 &
-curl -s -X POST http://localhost:9090/-/reload   # Prometheus (lifecycle is enabled)
-curl -s -X POST http://localhost:9093/-/reload   # Alertmanager
 ```
 
-## Verification
+Open Prometheus and confirm:
 
-**1. Platform health**
+- `node-exporter`, `kube-state-metrics`, `cadvisor`, `kubelet`, and
+  `alertmanager` targets are UP.
+- `/api/v1/alertmanagers` lists Alertmanager as `active`.
+- `/rules` loads the alert rule groups without errors.
+
+Reload configuration after a ConfigMap or Secret update:
 
 ```bash
-kubectl get nodes -o wide
-kubectl get ns node-metrics --show-labels          # expect pod-security...enforce=privileged
+curl -sS -X POST http://localhost:9090/-/reload
+curl -sS -X POST http://localhost:9093/-/reload
+```
+
+## End-to-end delivery test
+
+This synthetic critical alert goes through the pod-resource route and sends Slack
+and email notifications:
+
+```bash
+curl -sS -X POST http://localhost:9093/api/v2/alerts \
+  -H 'Content-Type: application/json' \
+  -d '[
+    {
+      "labels": {
+        "alertname": "PodCPUUsageAbove70Percent",
+        "severity": "critical",
+        "category": "pod-resources",
+        "namespace": "test",
+        "pod": "delivery-test",
+        "container": "test"
+      },
+      "annotations": {
+        "summary": "DELIVERY TEST - ignore",
+        "description": "Synthetic alert to verify Slack and email delivery."
+      }
+    }
+  ]'
+```
+
+Read the provider result:
+
+```bash
+kubectl -n monitoring logs statefulset/alertmanager --tail=300
 kubectl -n monitoring get pods
-kubectl -n node-metrics get pods -o wide           # one node-exporter per node
-kubectl -n kube-system get deploy kube-state-metrics
 ```
 
-**2. Prometheus targets and rules.** Open `http://localhost:9090/targets` and confirm
-`node-exporter`, `kube-state-metrics`, `cadvisor`, `kubelet`, and `alertmanager` are
-UP. Open `http://localhost:9090/rules` and confirm the `pod-resource-alerts` group
-loaded with no errors. Then check `http://localhost:9090/api/v1/alertmanagers`: the
-Alertmanager must be listed as `active`, or Prometheus is not sending alerts at all.
+Typical log signatures:
 
-**3. See what the pod alerts evaluate.** Paste this into the Prometheus UI to see
-each container's current CPU percentage of its limit. The alert uses the same
-expression with `> 50` / `> 70` appended:
+- Slack `404`, `invalid_token`, `channel_not_found`, or `410`: the webhook is
+  revoked, wrong, or the app/channel can no longer receive it.
+- Slack `429`: the provider rate limit was hit. Check grouping and repeat intervals.
+- SMTP `535`: authentication failed.
+- SMTP `550` or `553`: sender or recipient was rejected.
+- DNS or connection timeout: verify DNS and the SMTP/HTTPS NetworkPolicy egress.
+- `unsupported protocol scheme`: the webhook value is placeholder or malformed.
 
-```promql
-sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m]))
-/
-(
-  max by (namespace, pod, container) (container_spec_cpu_quota{container!="", container!="POD"} > 0)
-  /
-  max by (namespace, pod, container) (container_spec_cpu_period{container!="", container!="POD"})
-)
-* 100
-```
+## Remaining production recommendations
 
-Memory, as a percentage of limit:
-
-```promql
-sum by (namespace, pod, container) (container_memory_working_set_bytes{container!="", container!="POD"})
-/
-max by (namespace, pod, container) (container_spec_memory_limit_bytes{container!="", container!="POD"} > 0)
-* 100
-```
-
-**4. Find pods that the pod alerts cannot see** (no CPU or memory limit):
-
-```bash
-kubectl get pods -A -o json | jq -r '.items[] | .metadata.namespace as $ns | .metadata.name as $p
-  | .spec.containers[] | select(.resources.limits.cpu==null or .resources.limits.memory==null)
-  | "\($ns)/\($p)/\(.name)"'
-```
-
-**5. End-to-end delivery test.** This sends a real Slack message and a real email
-labelled as a test. It resolves automatically after 5 minutes and sends a resolved
-notice:
-
-```bash
-curl -s -X POST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' -d '[
-  {"labels":{"alertname":"PodCPUUsageAbove70Percent","severity":"critical",
-             "category":"pod-resources","namespace":"test","pod":"delivery-test","container":"test"},
-   "annotations":{"summary":"DELIVERY TEST - ignore","description":"Synthetic alert to verify Slack and email delivery."}}
-]'
-```
-
-If Slack or email does not receive it, read the reason in the Alertmanager logs:
-
-```bash
-kubectl -n monitoring logs statefulset/alertmanager --tail=200 | grep -iE "notify|error"
-```
-
-Typical causes:
-
-- Slack `404`, `invalid_token`, `channel_not_found`, or `410`: the webhook is revoked or wrong. Create a new one.
-- SMTP `535` (auth failed): wrong App Password or username.
-- SMTP `550`/`553` (sender or recipient rejected): `smtp_from` or `to` is invalid for that provider.
-- TLS or connection errors: check `smtp_smarthost`, port 587, and the NetworkPolicy egress rules.
-
-## Known limitations and recommendations (not changed)
-
-- **Alertmanager outages cannot alert on themselves.** `AlertmanagerDown` is delivered
-  through Alertmanager, so it fails silently when Alertmanager is the thing that is
-  down. Add an external dead-man's switch: a `Watchdog` alert that always fires, sent to
-  a heartbeat service (healthchecks.io, Cronitor, etc.) that pages you when it stops.
-- **Alertmanager and Prometheus are exposed on NodePorts (32093, 32090) to `0.0.0.0/0`.**
-  The Alertmanager API has no authentication, so anyone who can reach it can create or
-  expire silences and suppress alerts. Restrict the source CIDR, or switch to ClusterIP
-  and use port-forward.
-- **Grafana admin password is committed in plaintext** (`argocd/apps/10-secret.yaml`).
-  Rotate it and move it to a secrets manager. This is outside alerting but has the same
-  exposure.
-- **The Prometheus egress policy ends with `- {}`**, which allows all egress, so the
-  specific egress rules above it have no effect. Tighten it if you need that restriction.
-- **Pods without limits are not covered** by the pod alerts. Use check 4 above to find
-  them. Either set limits, or add an alert based on node capacity.
-- **Percent of limit, not request.** If you meant percent of *request*, switch the
-  denominator to `kube_pod_container_resource_requests` (now available via kube-state-metrics).
-- **`for: 1m`** on the pod alerts suppresses single-sample spikes. Set `for: 0m` for
-  notifications the moment a threshold is crossed.
-- **Node-level thresholds are unchanged** (CPU 85%, memory 90%). Only pod-level alerts
-  use 50% and 70%.
-- **Documentation drift.** The README and `.argocdignore` refer to a `02-monitoring/`
-  layout and `argocd/01-app-of-apps.yaml`, which are not in this repository. The ArgoCD
-  root application definitions were not in the upload, so I could not verify sync
-  waves or the application source path.
-- **Jenkins metrics Service** selects `app: jenkins`. Confirm that matches your pod labels
-  (`kubectl -n jenkins get pods --show-labels`), or the `jenkins` scrape job has no targets.
+- Source all credentials from a secrets manager; never commit real tokens or
+  passwords.
+- Run Alertmanager, Prometheus, and Grafana with an HA-capable StorageClass and
+  cluster for higher availability. The bundled local-PV design is intentionally
+  single-node.
+- Add an external heartbeat/watchdog receiver for `Watchdog` because an
+  Alertmanager or Prometheus outage cannot reliably deliver an alert about itself.
+- Add an authenticated Ingress or gateway if UI/API access beyond port-forward
+  is required.
+- Confirm the Jenkins pod labels match `app: jenkins` before relying on Jenkins
+  scrape coverage.

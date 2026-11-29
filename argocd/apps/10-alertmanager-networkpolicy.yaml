@@ -9,11 +9,14 @@ spec:
       app.kubernetes.io/name: alertmanager
   policyTypes: ["Ingress", "Egress"]
   ingress:
-    # Prometheus (same namespace) pushing alerts to :9093
+    # Prometheus (same namespace) pushes alerts to :9093
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 9093

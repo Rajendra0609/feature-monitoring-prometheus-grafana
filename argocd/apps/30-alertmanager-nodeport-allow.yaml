@@ -12,7 +12,7 @@ spec:
   ingress:
     - from:
         - ipBlock:
-            cidr: 0.0.0.0/0   # Allow from anywhere — restrict to a known CIDR if needed
+            cidr: 0.0.0.0/0
       ports:
         - protocol: TCP
-          port: 9093          # pod port, NOT nodePort
+          port: 9093

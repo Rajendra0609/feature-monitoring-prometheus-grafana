@@ -17,6 +17,8 @@ spec:
         app.kubernetes.io/name: prometheus
     spec:
       serviceAccountName: prometheus
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
@@ -25,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: prometheus
-          image: prom/prometheus:v2.49.0
+          image: prom/prometheus:v3.16.0
           imagePullPolicy: IfNotPresent
           args:
             - --config.file=/etc/prometheus/prometheus.yml
@@ -37,25 +39,35 @@ spec:
           ports:
             - name: web
               containerPort: 9090
+          startupProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+            periodSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /-/ready
               port: 9090
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /-/healthy
               port: 9090
             initialDelaySeconds: 30
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
-            limits:
-              cpu: 1
+              cpu: 500m
               memory: 1Gi
+            limits:
+              cpu: 2
+              memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -70,9 +82,6 @@ spec:
               readOnly: true
             - name: data
               mountPath: /prometheus
-            - name: vault-metrics
-              mountPath: /etc/prometheus/secrets/vault
-              readOnly: true
       volumes:
         - name: config
           configMap:
@@ -80,10 +89,6 @@ spec:
         - name: rules
           configMap:
             name: prometheus-alert-rules
-        - name: vault-metrics
-          secret:
-            secretName: vault-metrics-token
-            optional: true
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -93,3 +98,15 @@ spec:
         resources:
           requests:
             storage: 10Gi
+        volumeName: pv-prometheus
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus

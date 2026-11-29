@@ -10,6 +10,9 @@ spec:
   accessModes: ["ReadWriteOnce"]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: local-storage
+  claimRef:
+    namespace: monitoring
+    name: data-prometheus-0
   local:
     path: /mnt/k8s-data/prometheus
   nodeAffinity:
@@ -18,7 +21,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["k8s-worker1"]
+              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -31,6 +34,9 @@ spec:
   accessModes: ["ReadWriteOnce"]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: local-storage
+  claimRef:
+    namespace: monitoring
+    name: grafana-data
   local:
     path: /mnt/k8s-data/grafana
   nodeAffinity:
@@ -39,7 +45,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["k8s-worker1"]
+              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]
 ---
 # Backs the Alertmanager StatefulSet's volumeClaimTemplate (PVC data-alertmanager-0).
 # Stores silences.gob / notification log so acked/silenced alerts survive restarts.
@@ -54,6 +60,9 @@ spec:
   accessModes: ["ReadWriteOnce"]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: local-storage
+  claimRef:
+    namespace: monitoring
+    name: data-alertmanager-0
   local:
     path: /mnt/k8s-data/alertmanager
   nodeAffinity:
@@ -62,4 +71,4 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: ["k8s-worker1"]
+              values: ["CHANGE_ME_K8S_NODE_HOSTNAME"]

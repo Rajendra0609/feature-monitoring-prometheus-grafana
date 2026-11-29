@@ -170,6 +170,24 @@ data:
 
       - name: prometheus-self-alerts
         rules:
+          - alert: PrometheusNotConnectedToAlertmanager
+            expr: count(up{job="alertmanager"} == 1) == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Prometheus cannot reach Alertmanager"
+              description: "No Alertmanager target is UP. Prometheus alerts cannot be delivered until the alertmanager Service and pod recover."
+
+          - alert: AlertmanagerNotificationsFailed
+            expr: sum by (integration) (increase(alertmanager_notifications_failed_total[15m])) > 0
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Alertmanager {{ $labels.integration }} notifications are failing"
+              description: "Alertmanager reported notification failures for {{ $labels.integration }} in the last 15 minutes. Check the Alertmanager logs and provider credentials."
+
           - alert: PrometheusTargetMissing
             expr: up == 0
             for: 5m
