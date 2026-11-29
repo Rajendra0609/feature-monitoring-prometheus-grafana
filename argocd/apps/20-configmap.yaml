@@ -242,11 +242,15 @@ data:
             regex: cert-manager
           - source_labels: [__meta_kubernetes_endpoint_port_name]
             action: keep
-            regex: tcp-prometheus-servicemonitor
+            regex: http-metrics|tcp-prometheus-servicemonitor
 
-      # MetalLB speaker metrics
+      # MetalLB speaker metrics (v0.16+ serves them over HTTPS with a
+      # self-signed cert and requires a bearer token)
       - job_name: metallb
-        scheme: http
+        scheme: https
+        tls_config:
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
         kubernetes_sd_configs:
           - role: endpoints
 
